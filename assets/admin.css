@@ -1,0 +1,18 @@
+/* Wabizi settings pages. */
+.wabizi-welcome .wabizi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:16px 0}
+.wabizi-welcome .wabizi-card{background:#fff;border:1px solid #dcdcde;border-radius:6px;padding:16px 18px}
+.wabizi-welcome .wabizi-card h3{margin:0 0 6px;font-size:15px}
+.wabizi-welcome .wabizi-card p{margin:0 0 12px;color:#50575e}
+.wabizi-welcome .wabizi-step{display:inline-block;width:26px;height:26px;line-height:26px;border-radius:50%;background:#25d366;color:#fff;text-align:center;font-weight:600;margin-right:6px}
+.wabizi-welcome .wabizi-hero{background:#fff;border:1px solid #dcdcde;border-left:4px solid #25d366;border-radius:6px;padding:18px 20px;margin-top:16px}
+.wabizi-welcome .wabizi-hero p{font-size:14px;max-width:760px}
+.wabizi-welcome ul.wabizi-check{margin:8px 0 0}
+.wabizi-welcome ul.wabizi-check li{margin:6px 0}
+.wabizi-welcome .wabizi-ok{color:#008a20;font-weight:600}
+.wabizi-welcome .wabizi-no{color:#a7aaad;font-weight:600}
+.wabizi-welcome .wabizi-team{border-top:1px solid #dcdcde;margin-top:28px;padding-top:8px}
+.wabizi-welcome .wabizi-team .wabizi-card{display:flex;gap:12px;align-items:flex-start}
+.wabizi-welcome .wabizi-team img,.wabizi-welcome .wabizi-initial{width:40px;height:40px;border-radius:6px;flex:none;object-fit:contain}
+.wabizi-welcome .wabizi-initial{display:inline-block;background:#f0f0f1;color:#3c434a;text-align:center;line-height:40px;font-weight:600;font-size:18px}
+.wabizi-welcome .wabizi-team h2{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.wabizi-welcome .wabizi-logo{display:block;margin:0 0 8px;height:auto}

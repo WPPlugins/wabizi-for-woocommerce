@@ -1,0 +1,279 @@
+Wabizi for WooCommerce: developer notes (v0.2.35)
+
+INSTALL
+1. WordPress > Plugins > Add New > Upload Plugin; activate the ZIP.
+2. WooCommerce > Wabizi (or the Settings link under the plugin).
+3. Enter the Order Created URL. For status changes, use one common URL or
+   individual URLs beside WooCommerce statuses (including custom statuses).
+4. For unlimited named routes, click Add webhook, enter a name, select the actual WooCommerce status, and paste its Wabizi URL. Save Changes.
+5. Enable and Save. A status with no individual URL uses the common URL;
+   when both are blank, that status event is skipped.
+
+EVENTS
+- order_created: on WooCommerce order creation. Queued for 30 seconds so line items are available.
+- order_status_changed: on every WooCommerce status transition (including custom statuses). Queued for 15 seconds.
+- If the order changes status again before a queued status event or retry runs, the obsolete event is skipped and logged.
+- Each status can have its own Wabizi flow URL, e.g. cancelled or order-shipped.
+- Both may fire for a new checkout order. Keep Wabizi flow triggers separate to avoid duplicate customer messages.
+- A webhook HTTP 2xx means Wabizi accepted the request, not that WhatsApp delivered a message.
+
+PAYLOAD
+event, event_id, order_id, id, number, status, old_status, new_status,
+current_status, phone, customer_name, billing (first_name, last_name, phone, email),
+total, currency, payment_method, payment_method_title, line_items (product_id, variation_id, name,
+quantity, price, image.src).
+Additional top-level fields: product_name, product_names, product_list, product_image,
+total_products, total_quantity, tracking_number, tracking_url, tracking
+(number, carrier, url), reward_points_earned, rewards (earned, redeemed).
+Tracking/reward fields are read from order metadata including AfterShip
+_aftership_tracking_items / _aftership_tracking_number and WooCommerce Points
+and Rewards _wc_points_earned / _wc_points_logged_redemption. If AfterShip
+stores a full URL as its tracking number, tracking_url is the full URL and
+tracking_number is the final path component. Missing data is empty/null.
+product_list is a comma-separated "Product Name x Quantity" value.
+The WooCommerce > Wabizi Order Events settings page lists copyable Flow Builder
+placeholders. Optional tracking/rewards metadata errors are logged while the
+webhook continues with empty optional values.
+If another shipping or rewards plugin stores different keys,
+use the wabizi_oe_tracking / wabizi_oe_rewards filters or provide its meta keys.
+
+The phone field is the billing phone in WhatsApp format with country code and no "+"
+(e.g. 98765 43210 / 09876543210 / +91 98765-43210 all become 919876543210). The
+country code comes from the order's billing country (store country as fallback).
+phone_raw holds what the customer typed. Orders without a usable phone are skipped
+and logged. Filters: wabizi_oe_normalize_phone, wabizi_oe_calling_code.
+Map Wabizi's Initial Node phone path to {{{phone}}}. Existing template mappings
+can use {{{number}}}, {{{billing.first_name}}}, {{{total}}},
+{{{line_items.0.name}}}, {{{line_items.0.quantity}}}, and
+{{{line_items.0.image.src}}}.
+
+RELIABILITY
+Uses Action Scheduler (WordPress Cron fallback). Network errors, HTTP 408, 429,
+and 5xx retry after 1, 5, and 15 minutes. Other 4xx do not retry. The same
+event_id is sent on retries. Do not also enable native WooCommerce webhooks
+for the same Wabizi flows; that would send duplicate events.
+Logs: WooCommerce > Status > Logs > wabizi-order-events.
+Pending actions: WooCommerce > Status > Scheduled Actions > wabizi-order-events.
+The plugin logs QUEUED, POST, ACCEPTED, FAILED, SKIPPED and RETRY_SCHEDULED
+with order ID, status and event_id. HTTP 2xx only confirms Wabizi acceptance;
+actual WhatsApp delivered/failed status and Meta rejection reason must be read
+from Wabizi's message status/webhook logs.
+
+TEST
+1. Create a test order. Confirm one order_created entry in Wabizi webhook logs.
+2. Change status, e.g. pending to processing. Confirm one order_status_changed
+   entry with old_status=pending and new_status=processing.
+3. Confirm the Wabizi flow is mapped to each intended event and that WhatsApp
+   reports delivery; webhook receipt alone does not establish delivery.
+
+NAMED ROUTES
+A named rule fires only when the selected WooCommerce status is entered.
+Example: name Delivered, status Delivered (delivered), URL for the Delivered flow.
+Name is a settings label, not a trigger variable. The payload new_status is
+the actual slug. A renamed Completed label still uses completed. Leave common
+status URL and unused individual URLs blank to avoid extra flows. If a named
+rule uses the same URL as a legacy field, it is sent once for that event.
+Retries target only the URL that failed. Delivery must be tested on your site.
+
+MARKETING FOLLOW-UPS (WooCommerce > Wabizi Order Events > Marketing Follow-ups)
+- Opt-in-only campaigns; the order-status webhooks are unchanged.
+- Click "Add campaign" for each message you want. Every campaign has a name, a type,
+  its own Wabizi webhook URL, an optional banner, "send again every N days"
+  (0 = only once) and a maximum per day. Campaign types:
+  * No order for X days (win-back): X days after the customer's latest
+    processing/completed/delivered/on-hold order. A new order restarts the clock.
+  * Reward points balance: registered customers whose WooCommerce Points and
+    Rewards balance is at least the minimum points.
+  * Registered X days ago, never ordered.
+- Safety: at most one campaign per customer per evening, a minimum gap (default
+  7 days) between any two marketing messages to the same customer, a total daily
+  limit across all campaigns, and an optional test phone.
+- Sending window and time zone are settings (default 19:00-22:00 Asia/Kolkata).
+  Messages due outside the window wait for the next window.
+- Upgrading from 0.2.4 or earlier: the old single webhook becomes two campaigns
+  ("Win-back (previous buyers)" and "Never ordered", 60 days then every 30 days),
+  and earlier send history is kept.
+- Webhook payload: event=customer_followup, event_id, campaign_id, campaign_name,
+  campaign_type, segment (past_customer, reward_points or never_ordered), phone,
+  customer_name, first_name, last_order_id, last_order_number, last_order_total,
+  last_order_date, last_product_name, days_since_last_order, points_balance,
+  points_value, banner_url, shop_url, app_url. Filter: wabizi_oe_followup_payload.
+- Preview lists up to five matching customers per campaign without sending.
+- Logs source: wabizi-followups. Scheduled Actions group: wabizi-followups.
+- HTTP 2xx means Wabizi accepted the webhook, not that WhatsApp delivered it.
+
+CHECKOUT MARKETING PREFERENCE (v0.2.3)
+- One optional WhatsApp offers checkbox, checked by default and editable.
+- Checked at checkout submission saves wabizi_whatsapp_marketing_optin=1;
+  unchecked saves 0 and wabizi_marketing_optout=1.
+- Source classic_checkout_single_v2 records this single preselected preference;
+  this does not establish that the customer actively checked the box.
+- Recorded on the order through the WooCommerce API and registered customer.
+- Old customers are not automatically updated. Existing webhook routes and
+  campaign settings are preserved. Sending is not automatically enabled.
+- Classic checkout only; verify rendering on CheckoutWC. Blocks not supported.
+- Test a checked and an unchecked submission and inspect order/customer metadata.
+
+USER PROFILE (v0.2.3)
+WooCommerce managers can edit Users > Edit User > Wabizi WhatsApp Marketing.
+Three states: Not recorded, Yes, No. No bulk opt-in or sending is performed.
+An admin-recorded preference takes priority over historical order permission.
+Updates require edit-user capability and a valid nonce; changes record editor/time.
+Live verification: save each state, reload profile, and check campaign Preview.
+
+CHANGES IN 0.2.4
+- Phone numbers now include the country code (order events and follow-ups);
+  follow-ups are no longer limited to Indian numbers.
+- order_created is no longer sent for draft orders (Block Checkout opens a draft
+  when the shopper visits checkout; admin "Add order" starts as a draft). It is sent
+  once when the order is actually placed.
+- Follow-ups that run outside the evening window are now really moved to the next
+  evening (previously they were silently dropped) and logged as DEFERRED.
+- New "Shop Manager access" option (admins only, on by default) so Shop Managers
+  can save both settings tabs.
+- New "Checkout offers box" option on the Marketing Follow-ups tab: choose whether
+  the WhatsApp offers box is ticked by default (on, as before).
+- The webhook secret is also sent on marketing follow-ups; the secret field is hidden.
+- Declares compatibility with WooCommerce High-Performance Order Storage (HPOS).
+- Smaller fixes: account registration date read as UTC, guest orders saved with other
+  phone spellings are matched, invalid created/common URLs show a warning.
+
+CHANGES IN 0.2.5
+- Marketing follow-ups are now campaigns: win-back after X days, reward points
+  balance (WooCommerce Points and Rewards), never ordered, each with its own
+  webhook, repeat gap and daily limit.
+- New payload fields: campaign_*, first_name, last_order_*, last_product_name,
+  points_balance, points_value.
+- Sending window and time zone are configurable; daily limit up to 1000.
+
+CHANGES IN 0.2.6
+- New "Phone format" setting (Order Events tab). Default "without country code":
+  numbers of the store's country are sent without the code, e.g. +919140412084
+  becomes 9140412084 (only one 91 is removed; 9191... numbers stay correct).
+  Numbers from other countries keep their country code. phone_international
+  always carries the full number. Applies to order events and follow-ups.
+
+CHANGES IN 0.2.7
+- New campaign type "All opted-in customers (sale / festival)": everyone with
+  marketing permission (buyers and registered customers), spread over several
+  evenings by the campaign's daily limit. Use "Send again every 0" for a one-time sale.
+- New campaign type "Selected customers": paste phone numbers (one per line).
+  Only those numbers get the campaign; customers who opted out are skipped.
+- Every campaign has an optional "Your own text" field, sent as custom_text, to
+  change sale details (discount, code, dates) without a new template.
+- segment values added: all_customers, selected_customers.
+
+CHANGES IN 0.2.8
+- Reads the Digits login plugin's phone number (digits_phone, or digt_countrycode +
+  digits_phone_no) when the WooCommerce billing phone is empty, for registered
+  customers and their orders. Filter: wabizi_oe_user_phone_candidates.
+- Names that are only a number (Digits usernames) are no longer used:
+  customer_name / first_name fall back to "Customer". Order events now also send first_name.
+
+CHANGES IN 0.2.9
+- "Send test now" button on every saved campaign: sends one message right away to
+  the "Test phone only" number, at any time, ignoring the campaign rules, sending
+  window and the Enable switch. Uses that customer's real data when an order exists.
+  The payload has test=true and it does not count as a real send. Logged as TEST.
+
+CHANGES IN 0.2.10
+- Marketing Follow-ups page: "Download all customers (CSV)" and "Only customers who
+  allowed offers". One row per phone number (registered customers incl. Digits login
+  numbers, then guest orders; draft orders skipped). Columns: name, phone (without
+  country code), phone_with_country_code, email, whatsapp_offers (yes/no), orders.
+  Import it in Wabizi Contacts / Phonebook.
+- Customer names drop words that look like a phone number ("9876500001 K" => "K").
+
+CHANGES IN 0.2.11
+- "Sync customers to Wabizi contacts" box on the Marketing Follow-ups page, for Wabizi
+  accounts without a contacts import. Paste the webhook URL of a Wabizi flow that has
+  only a Phonebook Manager (add contact) node, then press "Sync all customers now".
+  Sends every customer (same list as the CSV) in batches of 25 every 30 seconds, with
+  progress, Stop, and a last-sync summary. Payload: event=contact_sync, source,
+  phone, phone_international, customer_name, first_name, email, whatsapp_offers, orders.
+- Optional: add every new customer automatically after a paid order (processing or
+  completed; once per order). Optional: only customers who allowed WhatsApp offers.
+- This sends no WhatsApp message by itself; keep Send WA Template out of that flow.
+
+CHANGES IN 0.2.12 (ready for any WooCommerce store)
+- Renamed to "Wabizi for WooCommerce"; menu WooCommerce > Wabizi; Settings link on
+  the Plugins page. Folder and settings are unchanged, so updating keeps everything.
+- No store-specific text: the checkout box says "Send me {store} offers and updates on
+  WhatsApp..." with the site name, and the text can be changed in Marketing Follow-ups.
+- Checkout box now also works in the Block Checkout (WooCommerce 8.9+), as an optional
+  checkbox in the order section. Note: the Block Checkout shows it unticked.
+- Neutral defaults: time zone = the site's time zone (else UTC), App URL empty, CSV file
+  named after the store.
+- Optional plugins are detected: reward-points campaigns only appear when WooCommerce
+  Points and Rewards is active; Digits login numbers are used only when present.
+- Deleting the plugin removes its settings and send history (customer opt-in records stay).
+- All webhooks are HTTP POST with a JSON body (Content-Type: application/json); the
+  optional secret is sent in the X-Wabizi-Secret header.
+
+CHANGES IN 0.2.13
+- "Checkout offers box" is now a choice: show it ticked (default, as before), show it
+  unticked, or no box at all. With no box, every new order (classic and Block Checkout)
+  is recorded as opted in (source checkout_auto_v1), except customers who opted out
+  earlier. Existing settings are kept.
+
+CHANGES IN 0.2.14 (Abandoned Cart merged in)
+- The separate "Wabizi - WooCommerce Abandoned Cart" 0.1.4 plugin is now the
+  "Abandoned Cart" tab (WooCommerce > Wabizi > Abandoned Cart). Its settings, saved
+  carts and already scheduled checks are kept. Deactivate and delete the old plugin;
+  while it is still active this tab stays off and a notice asks you to remove it.
+- Phone numbers use the same format as the rest of the plugin: phone without the
+  country code (fixes the 91 problem), phone_international with it.
+- Also captures carts in the Block Checkout, not only the classic checkout.
+- A cart is closed when any order with the same phone is placed, even from another
+  device, so customers who already bought get no reminder.
+- Customer names that are only a phone number become "Customer"; no product image
+  falls back to the default banner; new currency and first_name fields.
+- One automatic retry after 15 minutes on a network error or Wabizi server error.
+- Logged-in customers who opted out of marketing are not captured.
+- Tab shows the last 30 days: waiting, sent and ordered carts.
+
+ABANDONED CART PAYLOAD (POST, JSON)
+event=abandoned_cart, phone, phone_international, customer_name, first_name,
+cart_total, currency, product_name, product_names, total_products, total_quantity,
+product_image, quantity, recovery_url, items.
+Test: set Abandoned after = 2 minutes, add a product, enter a phone at checkout, do
+not order, wait; WooCommerce Action Scheduler runs the check.
+
+CHANGES IN 0.2.15
+- Follow-ups, contact sync and abandoned carts now send {{{phone}}} WITH the country
+  code (e.g. 919140412084) by default: tested live, Wabizi follow-up flows only deliver
+  that way. Each has its own "Phone format" setting (Marketing Follow-ups tab and
+  Abandoned Cart tab) to switch back. Order Events keep their own Phone format setting
+  (default without country code), unchanged. The customer CSV is unchanged.
+
+CHANGES IN 0.2.16 (follow-ups direct through the WhatsApp Cloud API)
+- Each campaign has "Send through": Wabizi webhook flow (as before) or WhatsApp Cloud
+  API (direct), like the Notifications with WhatsApp plugin. Direct sending POSTs to
+  https://graph.facebook.com/{version}/{Phone Number ID}/messages with the Bearer
+  access token: messaging_product=whatsapp, to=number with country code, type=template,
+  template name + language code, components (image header from the banner URL, body
+  {{1}}.. from the variables you list, optional URL button variable).
+- New "WhatsApp Cloud API" settings: Phone Number ID, Access Token (stored, never shown
+  again; empty keeps it), API version (default v22.0).
+- "Send test now" shows Meta's reply: the message id when accepted, or Meta's exact
+  error code and text (e.g. wrong template name/language, 131049, missing parameter).
+- WooCommerce logs record the message id or Meta error for every real send.
+- Empty variables are sent as "-" and newlines are removed (Meta rejects both).
+
+CHANGES IN 0.2.17 (simpler follow-ups)
+- The direct WhatsApp Cloud API option from 0.2.16 is removed again; follow-ups go
+  through Wabizi only.
+- One "Follow-up webhook" for all campaigns at the top of Marketing Follow-ups. In
+  Wabizi, route by {{{campaign_name}}} (Condition Router) to one template per campaign.
+  A campaign may still have its own URL.
+- New audience "All customers with a number": every customer number in the store
+  (accounts incl. Digits numbers, and guest orders), with or without the offers tick;
+  only opted-out customers are skipped. Spread over evenings by the daily limits.
+- Each campaign can have "Run only from ... to ..." (store time), e.g. a 24-hour sale.
+  Nothing is queued before the start, and queued messages are dropped after the end.
+- Opt-in meta key and Phone format moved under "Advanced"; clearer labels.
+
+CHANGES IN 0.2.18 (setup tip)
+- Order Events, Follow-ups and Abandoned Cart pages now warn that the Wabizi flow must
+  start with "Webhook Automation" connected to the next node. Without it Wabizi
+  receives the data (HTTP 200) but sends no WhatsApp message.
