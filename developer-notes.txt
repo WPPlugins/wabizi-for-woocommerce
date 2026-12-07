@@ -277,3 +277,18 @@ CHANGES IN 0.2.18 (setup tip)
 - Order Events, Follow-ups and Abandoned Cart pages now warn that the Wabizi flow must
   start with "Webhook Automation" connected to the next node. Without it Wabizi
   receives the data (HTTP 200) but sends no WhatsApp message.
+
+
+SELLER PRODUCTS (0.2.48)
+- Tab: WooCommerce > Wabizi > Seller Products. Off by default.
+- Endpoint: POST /wp-json/wabizi/v1/seller/chat?key=<key> (or header X-Wabizi-Key). Body JSON: phone, text, image (photo link), caption.
+  Wabizi leaves "{{{var}}}" or "NA" for empty variables; these are treated as empty.
+- Answer: {"success":true,"reply":"<text to send>","done":"yes|no","product_id":"<id when created>"}. End the Wabizi flow when done = yes.
+- The conversation state is a 30-minute transient per phone (wabizi_sp_<md5>). CANCEL/STOP ends it and deletes photos of an unfinished add.
+- Sellers: "Extra sellers" lines (phone = username/email/ID) first, then Dokan vendors matched on the last 10 digits of
+  billing_phone, dokan_profile_settings[phone] or the Digits number (map cached 10 minutes).
+- Products: WC_Product_Simple, status pending (or draft), post_author = seller, meta _wabizi_transfer_price and _wabizi_created_via = whatsapp.
+  Editing a published product sets it back to pending when "After an edit" is ticked. Daily limit per seller (default 20).
+- Photos: only from the hosts in "Photo links allowed from" (default wabizi.com); download_url() (safe URLs only), JPEG/PNG/WebP/GIF up to 10 MB,
+  max 8 gallery photos.
+- Texts: Hinglish or English; filter wabizi_sp_texts. Action wabizi_sp_product_created($product_id, $seller_id).

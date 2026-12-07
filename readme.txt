@@ -4,7 +4,7 @@ Tags: whatsapp, woocommerce, abandoned cart, order notifications, crm
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.35
+Stable tag: 0.2.48
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,10 +16,13 @@ Wabizi for WooCommerce connects your store to Wabizi, a WhatsApp CRM, so your cu
 
 * Order updates: placed, confirmed, shipped (with tracking link), delivered, cancelled. Each status can use its own Wabizi flow.
 * Abandoned cart reminders.
+* Blocked checkout recovery: when checkout refuses an order (empty field or error), the shopper gets a WhatsApp link back to their cart (needs a plugin that reports blocked checkouts).
+* WhatsApp orders: a customer with a saved cart can finish the order in WhatsApp (address and Cash on Delivery or online payment); the order is created in WooCommerce like a website order.
 * Follow-up campaigns: win back old customers, sales, reward points reminders, selected customers.
 * WhatsApp opt-in checkbox at checkout, with opt-outs respected.
 * Customer contacts sync to your Wabizi phonebook.
 * Messages are queued and retried, with a full log in WooCommerce.
+* Seller products on WhatsApp: registered sellers (Dokan vendors or numbers you list) add and edit products by chatting on WhatsApp. New products wait for your review.
 
 A Wabizi account is required. After activating, open WooCommerce > Wabizi.
 
@@ -31,8 +34,11 @@ What is sent and when:
 
 * When an order is created or changes status (Order Events enabled): order number, status, totals, products, customer name, phone, email, and tracking or reward points details if present.
 * When a cart is abandoned (Abandoned Cart enabled): cart items, totals, customer name and phone.
+* When a checkout is blocked (Blocked Checkout enabled and a plugin on your site reports it): cart items, total, customer name, phone, email, the fields that were missing and the recovery link.
 * When a follow-up campaign runs or you press "Send test now": customer name, phone, campaign details and last order or reward points details.
 * When you sync contacts: customer name, phone, email, WhatsApp opt-in choice and number of orders.
+
+WhatsApp Orders (off by default): when enabled, your Wabizi flow can call this store's REST endpoint /wp-json/wabizi/v1/chat-order with your webhook secret to create an order from a customer's saved cart. Nothing is sent to Wabizi by this feature except the reply to that request (order number, total, payment link).
 
 Data goes only to the webhook links you enter. Wabizi Privacy Policy: https://wabizi.com/view/privacy-policy
 
@@ -48,7 +54,7 @@ Data goes only to the webhook links you enter. Wabizi Privacy Policy: https://wa
 
 = I used an older Wabizi zip. How do I update? =
 
-Deactivate and delete the old "Wabizi for WooCommerce" plugin, then install this one. Your settings are kept.
+Go to Plugins > Add New > Upload Plugin, choose the new zip and press "Replace current with uploaded". You can also delete the old plugin first and install the new one: your settings are kept unless you ticked "Also delete all Wabizi settings and history" on the Order Events tab.
 
 
 = Do I need a Wabizi account? =
@@ -60,6 +66,48 @@ Yes. The plugin sends your store events to Wabizi, and Wabizi sends the WhatsApp
 Your Wabizi flow must start with Webhook Automation and that node must be connected to the next node.
 
 == Changelog ==
+
+= 0.2.48 =
+* New: Seller Products tab. Sellers add products on WhatsApp (title, description, regular price, transfer price, main and gallery photos) and edit them by product ID. Products are saved as Pending review under the seller. Works with Dokan vendors or a list of numbers.
+* Transfer price field on the product edit screen (hidden from customers).
+
+= 0.2.47 =
+* Order webhooks now include order_key, order_received_url and payment_url (for dynamic URL buttons in WhatsApp templates).
+* New setting "Extra order fields": add any order custom field (meta) to order webhooks as meta.field_name.
+* New filter wabizi_oe_payload to change the order webhook data.
+
+= 0.2.46 =
+* WhatsApp Orders: the plugin now asks the questions itself, one at a time, and only for what is missing (name, address, city, PIN code, payment). New response field done (yes/no) for a simple looping Wabizi flow.
+
+= 0.2.45 =
+* WhatsApp Orders: one answer like "Lucknow 226018" can be sent as both city and postcode; the PIN code and city are separated.
+
+= 0.2.44 =
+* WhatsApp Orders: answers are collected over several messages (new "reply" field = the customer's latest message), so a PIN code or city sent later is not lost.
+
+= 0.2.43 =
+* WhatsApp Orders: the whole address can come as one answer; the PIN code is taken out of it. City is optional.
+
+= 0.2.42 =
+* WhatsApp Orders: payment can be sent as the customer's button text ("Cash on Delivery", "COD", "Online payment", "UPI").
+
+= 0.2.41 =
+* New WhatsApp Orders tab: a Wabizi flow can turn a customer's saved cart (blocked checkout or abandoned cart, last 7 days) into a WooCommerce order with Cash on Delivery or an online payment link. Protected by the webhook secret, off by default.
+
+= 0.2.40 =
+* Blocked Checkout: the same attempt (token) is never sent twice; new product_summary variable ("Suit XL +2 more"); "Hi there" when no name was typed; plainer field names (Name, Mobile number).
+
+= 0.2.39 =
+* Blocked Checkout: new missing_reason variable that is never empty ("Address and PIN code were not filled", or the checkout error), for WhatsApp templates.
+
+= 0.2.38 =
+* Blocked Checkout: the gap between two messages to the same number is now set in minutes (e.g. 30) instead of hours.
+
+= 0.2.37 =
+* Settings are now kept when the plugin is deleted and installed again. A new option on the Order Events tab removes everything on delete.
+
+= 0.2.36 =
+* New Blocked Checkout tab: forwards blocked checkouts (reported by another plugin through the wabizi_checkout_blocked or bazolko_checkout_blocked action) to a Wabizi flow, with one message per number per 6 hours, quiet night, a test button and a list of the last results. Does nothing when no such plugin is installed.
 
 = 0.2.35 =
 * Contributors updated.

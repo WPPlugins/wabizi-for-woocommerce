@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Wabizi for WooCommerce
  * Description: Connects your WooCommerce store to Wabizi WhatsApp CRM: order updates, abandoned carts, marketing follow-ups and customer contacts.
- * Version: 0.2.35
+ * Version: 0.2.48
  * Author: Wabizi
  * Author URI: https://wabizi.com/
  * License: GPLv2 or later
@@ -26,7 +26,7 @@ if (defined('WABIZI_OE_FILE') || class_exists('Wabizi_WC_Order_Events')) {
     return;
 }
 define('WABIZI_OE_FILE', __FILE__);
-define('WABIZI_OE_VERSION', '0.2.35');
+define('WABIZI_OE_VERSION', '0.2.48');
 
 require_once __DIR__ . '/includes/class-wabizi-wc-order-events.php';
 

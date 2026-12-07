@@ -35,8 +35,14 @@ final class Wabizi_WC_Order_Events {
         new Wabizi_WC_Contact_Sync();
         require_once __DIR__ . '/class-wabizi-wc-marketing-consent.php';
         new Wabizi_WC_Marketing_Consent();
+        require_once __DIR__ . '/class-wabizi-wc-checkout-blocked.php';
+        new Wabizi_WC_Checkout_Blocked();
+        require_once __DIR__ . '/class-wabizi-wc-chat-order.php';
+        new Wabizi_WC_Chat_Order();
         require_once __DIR__ . '/class-wabizi-wc-welcome.php';
         new Wabizi_WC_Welcome();
+        require_once __DIR__ . '/class-wabizi-wc-seller-products.php';
+        new Wabizi_WC_Seller_Products();
         if (class_exists('Wabizi_WC_Abandoned_Cart')) {
             // The old separate Abandoned Cart plugin is still active; running both would send every cart twice.
             add_action('admin_notices', function () {
@@ -70,8 +76,10 @@ final class Wabizi_WC_Order_Events {
             'status_urls' => [],
             'rules' => [],
             'secret' => '',
+            'meta_keys' => '',
             'shop_manager_access' => 'yes',
             'phone_format' => 'national',
+            'delete_data' => 'no',
         ]);
     }
 
@@ -129,11 +137,15 @@ final class Wabizi_WC_Order_Events {
             'status_urls' => $status_urls,
             'rules' => $rules,
             'secret' => sanitize_text_field(wp_unslash((string)($input['secret'] ?? ''))),
+            'meta_keys' => self::clean_meta_keys($input['meta_keys'] ?? ''),
             // Only an administrator can change who may manage these settings.
             'phone_format' => ($input['phone_format'] ?? '') === 'international' ? 'international' : 'national',
             'shop_manager_access' => current_user_can('manage_options')
                 ? (!empty($input['shop_manager_access']) ? 'yes' : 'no')
                 : $this->settings()['shop_manager_access'],
+            'delete_data' => current_user_can('manage_options')
+                ? (!empty($input['delete_data']) ? 'yes' : 'no')
+                : $this->settings()['delete_data'],
         ];
     }
 
@@ -152,12 +164,35 @@ final class Wabizi_WC_Order_Events {
     public static function tabs($active) {
         $tabs = ['welcome' => 'Get Started', 'events' => 'Order Events', 'followups' => 'Marketing Follow-ups'];
         if (class_exists('Wabizi_WC_Cart_Recovery')) $tabs['cart'] = 'Abandoned Cart';
+        $tabs['blocked'] = 'Blocked Checkout';
+        $tabs['chatorder'] = 'WhatsApp Orders';
+        $tabs['sellers'] = 'Seller Products';
         echo '<nav class="nav-tab-wrapper">';
         foreach ($tabs as $key => $label) {
             $url = admin_url('admin.php?page=wabizi-order-events&tab=' . $key);
             echo '<a class="nav-tab' . ($key === $active ? ' nav-tab-active' : '') . '" href="' . esc_url($url) . '">' . esc_html($label) . '</a>';
         }
         echo '</nav>';
+    }
+
+    /** Comma or new-line separated order meta keys, at most 20. */
+    private static function clean_meta_keys($raw) {
+        $keys = [];
+        foreach (preg_split('/[\s,]+/', (string)wp_unslash($raw)) as $key) {
+            $key = preg_replace('/[^A-Za-z0-9_\-]/', '', $key);
+            if ($key !== '' && !in_array($key, $keys, true)) $keys[] = $key;
+        }
+        return implode(', ', array_slice($keys, 0, 20));
+    }
+
+    /** Values of the order meta keys chosen in settings, keyed by meta key. */
+    private function extra_meta($order, $settings) {
+        $out = [];
+        foreach (array_filter(array_map('trim', explode(',', (string)$settings['meta_keys']))) as $key) {
+            $value = $order->get_meta($key, true);
+            $out[$key] = is_scalar($value) ? (string)$value : (is_array($value) ? $value : '');
+        }
+        return $out;
     }
 
     public function settings_page() {
@@ -174,6 +209,18 @@ final class Wabizi_WC_Order_Events {
         }
         if ($tab === 'cart' && class_exists('Wabizi_WC_Cart_Recovery')) {
             Wabizi_WC_Cart_Recovery::render_page();
+            return;
+        }
+        if ($tab === 'sellers') {
+            Wabizi_WC_Seller_Products::render_page();
+            return;
+        }
+        if ($tab === 'chatorder') {
+            Wabizi_WC_Chat_Order::render_page();
+            return;
+        }
+        if ($tab === 'blocked') {
+            Wabizi_WC_Checkout_Blocked::render_page();
             return;
         }
         $s = $this->settings();
@@ -202,12 +249,14 @@ final class Wabizi_WC_Order_Events {
                         <template id="wabizi-oe-template"><?php $this->rule_fields('__INDEX__', []); ?></template>
                     </td></tr>
                     <tr><th>Webhook secret (optional)</th><td><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPT); ?>[secret]" value="<?php echo esc_attr($s['secret']); ?>"><p class="description">Sent as X-Wabizi-Secret on order events and marketing follow-ups if set.</p></td></tr>
+                    <tr><th>Extra order fields (optional)</th><td><textarea class="large-text" rows="2" name="<?php echo esc_attr(self::OPT); ?>[meta_keys]" placeholder="_my_field, another_field"><?php echo esc_textarea($s['meta_keys']); ?></textarea><p class="description">Order custom field (meta) names to add to every order webhook, separated by commas. In Wabizi use <code>{{{meta.field_name}}}</code>. The order key (<code>{{{order_key}}}</code>), <code>{{{order_received_url}}}</code> and <code>{{{payment_url}}}</code> are always sent.</p></td></tr>
                     <tr><th>Phone format</th><td><select name="<?php echo esc_attr(self::OPT); ?>[phone_format]">
                         <option value="national" <?php selected($s['phone_format'], 'national'); ?>>Without country code for <?php echo esc_html(WC()->countries->get_base_country()); ?> numbers (e.g. 9140412084)</option>
                         <option value="international" <?php selected($s['phone_format'], 'international'); ?>>With country code (e.g. 919140412084)</option>
                     </select><p class="description">Use "without country code" when Wabizi adds the country code itself. Numbers from other countries always keep their country code. <code>phone_international</code> always has the full number.</p></td></tr>
                     <?php if (current_user_can('manage_options')) : ?>
                     <tr><th>Shop Manager access</th><td><label><input type="checkbox" name="<?php echo esc_attr(self::OPT); ?>[shop_manager_access]" value="1" <?php checked($s['shop_manager_access'], 'yes'); ?>> Shop Managers can view and save these settings</label><p class="description">Only administrators can change this option.</p></td></tr>
+                    <tr><th>When the plugin is deleted</th><td><label><input type="checkbox" name="<?php echo esc_attr(self::OPT); ?>[delete_data]" value="1" <?php checked($s['delete_data'], 'yes'); ?>> Also delete all Wabizi settings and history</label><p class="description">Leave this off to keep your webhook links and settings when you delete and re-install the plugin (for example to update it).</p></td></tr>
                     <?php else : ?>
                     <input type="hidden" name="<?php echo esc_attr(self::OPT); ?>[shop_manager_access]" value="1">
                     <?php endif; ?>
@@ -447,6 +496,9 @@ final class Wabizi_WC_Order_Events {
             'order_id' => $order->get_id(),
             'id' => $order->get_id(),
             'number' => $order->get_order_number(),
+            'order_key' => $order->get_order_key(),
+            'order_received_url' => $order->get_checkout_order_received_url(),
+            'payment_url' => $order->get_checkout_payment_url(),
             'status' => $status,
             'old_status' => (string)$old_status,
             'new_status' => (string)$new_status,
@@ -478,7 +530,9 @@ final class Wabizi_WC_Order_Events {
             'reward_points_earned' => $rewards['earned'] ?? null,
             'rewards' => $rewards,
             'line_items' => $items,
+            'meta' => (object)$this->extra_meta($order, $settings),
         ];
+        $payload = apply_filters('wabizi_oe_payload', $payload, $order, $event);
 
         $headers = ['Content-Type' => 'application/json', 'X-Wabizi-Event-ID' => (string)$event_id];
         if ($settings['secret'] !== '') $headers['X-Wabizi-Secret'] = $settings['secret'];
